@@ -6,7 +6,7 @@
   <title>文件管理 · 爱搜云盘</title>
   <meta name="description" content="爱搜云盘管理控制台：上传、整理多空间云端文件并生成 5 位取件码与安全分享链接。">
   <link rel="stylesheet" href="/tokens.css?v=2">
-  <link rel="stylesheet" href="/admin.css?v=4">
+  <link rel="stylesheet" href="/admin.css?v=5">
 </head>
 <body>
   <!-- 管理员登录视图 -->
@@ -287,6 +287,25 @@
           <div class="breadcrumbs" id="crumbs" aria-label="目录路径导航"></div>
           <div class="toolbar-right">
             <span id="uploadStatus" class="sr-only" aria-live="polite"></span>
+            <div class="sort-box">
+              <svg class="sort-box-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m3 16 4 4 4-4"></path>
+                <path d="M7 20V4"></path>
+                <path d="m21 8-4-4-4 4"></path>
+                <path d="M17 4v16"></path>
+              </svg>
+              <select id="sortSelect" aria-label="文件排序方式" title="切换文件排序方式">
+                <option value="updatedAt:desc">最新上传优先</option>
+                <option value="updatedAt:asc">最早上传优先</option>
+                <option value="name:asc">名称 A → Z</option>
+                <option value="name:desc">名称 Z → A</option>
+                <option value="size:desc">文件从大到小</option>
+                <option value="size:asc">文件从小到大</option>
+              </select>
+              <svg class="sort-box-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </div>
             <div class="search-box">
               <svg class="search-box-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="11" cy="11" r="8"></circle>
@@ -316,9 +335,33 @@
           <table>
             <thead>
               <tr>
-                <th>文件名称</th>
-                <th>大小</th>
-                <th>更新时间</th>
+                <th data-sort-col="name" aria-sort="none">
+                  <button type="button" class="th-sort" data-sort="name">
+                    <span>文件名称</span>
+                    <svg class="sort-caret" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path class="sort-caret-up" d="M3 5.5 6 2.5 9 5.5"></path>
+                      <path class="sort-caret-down" d="M3 8.5 6 11.5 9 8.5"></path>
+                    </svg>
+                  </button>
+                </th>
+                <th data-sort-col="size" aria-sort="none">
+                  <button type="button" class="th-sort" data-sort="size">
+                    <span>大小</span>
+                    <svg class="sort-caret" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path class="sort-caret-up" d="M3 5.5 6 2.5 9 5.5"></path>
+                      <path class="sort-caret-down" d="M3 8.5 6 11.5 9 8.5"></path>
+                    </svg>
+                  </button>
+                </th>
+                <th data-sort-col="updatedAt" aria-sort="descending">
+                  <button type="button" class="th-sort is-active is-desc" data-sort="updatedAt">
+                    <span>上传时间</span>
+                    <svg class="sort-caret" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path class="sort-caret-up" d="M3 5.5 6 2.5 9 5.5"></path>
+                      <path class="sort-caret-down" d="M3 8.5 6 11.5 9 8.5"></path>
+                    </svg>
+                  </button>
+                </th>
                 <th class="align-right">操作</th>
               </tr>
             </thead>
@@ -556,7 +599,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="/admin.js?v=1"></script>
+  <script src="/admin.js?v=2"></script>
   <script src="/r2-admin.js?v=2"></script>
 </body>
 </html>

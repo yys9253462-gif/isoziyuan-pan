@@ -987,6 +987,45 @@ select option {
   flex: 0 0 auto;
 }
 
+/* 排序方式选择器 */
+.sort-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 148px;
+  flex: 0 0 auto;
+}
+
+.sort-box-icon {
+  position: absolute;
+  left: 10px;
+  width: 14px;
+  height: 14px;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+.sort-box select {
+  width: 100%;
+  min-height: 32px;
+  margin-top: 0;
+  padding: 5px 26px 5px 30px;
+  font-size: 12.5px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.sort-box-chevron {
+  position: absolute;
+  right: 8px;
+  width: 13px;
+  height: 13px;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
 /* 当前目录即时筛选框 */
 .search-box {
   position: relative;
@@ -1130,7 +1169,8 @@ td:nth-child(2) {
 
 th:nth-child(3),
 td:nth-child(3) {
-  width: 142px;
+  width: 164px;
+  white-space: nowrap;
 }
 
 th:nth-child(4),
@@ -1146,6 +1186,62 @@ th {
   background: rgba(255, 255, 255, 0.02);
 }
 
+.th-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding: 2px 6px;
+  margin: -2px -6px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.th-sort:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  border-color: transparent;
+}
+
+.th-sort:active {
+  transform: none;
+}
+
+.th-sort:focus,
+.th-sort:focus-visible {
+  outline: none;
+  color: var(--text);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.th-sort.is-active {
+  color: var(--accent-text);
+}
+
+.th-sort svg.sort-caret {
+  width: 11px;
+  height: 13px;
+  flex: 0 0 auto;
+}
+
+.sort-caret-up,
+.sort-caret-down {
+  opacity: 0.3;
+  transition: opacity var(--dur) var(--ease);
+}
+
+.th-sort.is-asc .sort-caret-up,
+.th-sort.is-desc .sort-caret-down {
+  opacity: 1;
+}
+
 td {
   font-size: 13px;
   color: var(--text-muted);
@@ -1158,6 +1254,14 @@ tbody tr {
 
 tbody tr:hover {
   background: rgba(255, 255, 255, 0.032);
+}
+
+tbody tr.is-recent {
+  background: var(--accent-soft);
+}
+
+tbody tr.is-recent:hover {
+  background: var(--accent-soft);
 }
 
 tbody tr:last-child td {
@@ -1291,6 +1395,23 @@ td:first-child {
   color: var(--danger-text);
   background: var(--danger-soft);
   border-color: var(--danger-border);
+}
+
+/* 刚上传提示微徽标 */
+.recent-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  min-height: 22px;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--success-text);
+  background: var(--success-soft);
+  border: 1px solid var(--success-border);
 }
 
 /* 可点击的已分享徽标 */
@@ -2171,10 +2292,15 @@ td:first-child {
 
   .toolbar-right {
     width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .sort-box {
+    width: 148px;
   }
 
   .search-box {
-    flex: 1;
+    flex: 1 1 180px;
     width: auto;
   }
 
@@ -2194,6 +2320,32 @@ td:first-child {
 
 /* 手机窄屏下文件列表转为堆叠卡片，消除横向滚动条 */
 @media (max-width: 640px) {
+  .search-box {
+    flex: 1 1 100%;
+    order: 1;
+  }
+
+  .search-box input {
+    min-height: 38px;
+  }
+
+  .sort-box {
+    flex: 1 1 auto;
+    width: auto;
+    order: 2;
+  }
+
+  .sort-box select {
+    min-height: 38px;
+  }
+
+  .toolbar-right .icon-button {
+    order: 3;
+    width: 38px;
+    height: 38px;
+    min-height: 38px;
+  }
+
   .table-wrap {
     overflow-x: visible;
   }

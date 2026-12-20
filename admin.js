@@ -15,17 +15,56 @@
   const uploadBannerFill = document.querySelector("#uploadBannerFill");
   const searchInput = document.querySelector("#searchInput");
   const searchClear = document.querySelector("#searchClear");
+  const sortSelect = document.querySelector("#sortSelect");
+  const sortButtons = [...document.querySelectorAll(".th-sort[data-sort]")];
   const passwordInput = document.querySelector("#password");
   const togglePasswordBtn = document.querySelector("#togglePassword");
   const loginErrorBox = document.querySelector("#loginError");
   const loginErrorText = document.querySelector("#loginErrorText");
   const loginSubmitBtn = document.querySelector("#loginSubmit");
 
+  const SORT_STORAGE_KEY = "pan_admin_sort";
+  const VALID_SORTS = new Set([
+    "updatedAt:desc",
+    "updatedAt:asc",
+    "name:asc",
+    "name:desc",
+    "size:desc",
+    "size:asc",
+  ]);
+
+  function loadSavedSort() {
+    try {
+      const saved = localStorage.getItem(SORT_STORAGE_KEY);
+      if (saved && VALID_SORTS.has(saved)) {
+        const [sortBy, sortDir] = saved.split(":");
+        return { sortBy, sortDir };
+      }
+    } catch {
+      // 无痕模式或禁用存储时回退默认排序
+    }
+    return { sortBy: "updatedAt", sortDir: "desc" };
+  }
+
+  function saveSortPreference(sortBy, sortDir) {
+    try {
+      localStorage.setItem(SORT_STORAGE_KEY, `${sortBy}:${sortDir}`);
+    } catch {
+      // 忽略本地存储写入受限
+    }
+  }
+
+  const initialSort = loadSavedSort();
+  const nameCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+
   const state = {
     folder: "",
     storage: "r2",
     files: [],
     query: "",
+    sortBy: initialSort.sortBy,
+    sortDir: initialSort.sortDir,
+    recentUploadIds: new Set(),
     loadingFiles: false,
     uploading: false,
     aws: null,
@@ -72,6 +111,77 @@
     if (v < 1e12) return `${(v / 1e9).toFixed(2)} GB`;
     return `${(v / 1e12).toFixed(2)} TB`;
   };
+
+  const pad2 = (n) => String(n).padStart(2, "0");
+
+  function formatDateTime(sec, withSeconds = false) {
+    const ts = Number(sec || 0);
+    if (!Number.isFinite(ts) || ts <= 0) return "—";
+    const d = new Date(ts * 1000);
+    if (Number.isNaN(d.getTime())) return "—";
+    const base = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    return withSeconds ? `${base}:${pad2(d.getSeconds())}` : base;
+  }
+
+  function sortFiles(list) {
+    const factor = state.sortDir === "asc" ? 1 : -1;
+    const compareName = (a, b) => nameCollator.compare(String(a.name || ""), String(b.name || ""));
+    const compareTime = (a, b) => {
+      const diff = Number(a.updatedAt || 0) - Number(b.updatedAt || 0);
+      if (diff !== 0) return diff;
+      const createdDiff = Number(a.createdAt || 0) - Number(b.createdAt || 0);
+      if (createdDiff !== 0) return createdDiff;
+      return compareName(a, b);
+    };
+    return [...list].sort((a, b) => {
+      // 文件夹始终排在文件之前，便于逐级进入目录
+      if (a.kind !== b.kind) return a.kind === "folder" ? -1 : 1;
+      if (state.sortBy === "updatedAt") {
+        const diff = Number(a.updatedAt || 0) - Number(b.updatedAt || 0);
+        if (diff !== 0) return diff * factor;
+        const createdDiff = Number(a.createdAt || 0) - Number(b.createdAt || 0);
+        if (createdDiff !== 0) return createdDiff * factor;
+        return compareName(a, b);
+      }
+      if (state.sortBy === "size") {
+        const diff = Number(a.size || 0) - Number(b.size || 0);
+        if (diff !== 0) return diff * factor;
+        const timeDiff = compareTime(b, a);
+        return timeDiff !== 0 ? timeDiff : compareName(a, b);
+      }
+      const nameDiff = compareName(a, b);
+      if (nameDiff !== 0) return nameDiff * factor;
+      return compareTime(b, a);
+    });
+  }
+
+  function syncSortUi() {
+    const key = `${state.sortBy}:${state.sortDir}`;
+    if (sortSelect && sortSelect.value !== key) {
+      sortSelect.value = key;
+    }
+    sortButtons.forEach((btn) => {
+      const col = btn.dataset.sort;
+      const active = col === state.sortBy;
+      btn.classList.toggle("is-active", active);
+      btn.classList.toggle("is-asc", active && state.sortDir === "asc");
+      btn.classList.toggle("is-desc", active && state.sortDir === "desc");
+      const th = btn.closest("th");
+      if (th) {
+        th.setAttribute("aria-sort", active ? (state.sortDir === "asc" ? "ascending" : "descending") : "none");
+      }
+    });
+  }
+
+  function setSort(sortBy, sortDir) {
+    const candidate = `${sortBy}:${sortDir}`;
+    if (!VALID_SORTS.has(candidate)) return;
+    state.sortBy = sortBy;
+    state.sortDir = sortDir;
+    saveSortPreference(sortBy, sortDir);
+    syncSortUi();
+    render();
+  }
 
   function toast(message, tone = "") {
     const el = document.querySelector("#toast");
@@ -320,6 +430,7 @@
     state.storage = storage;
     state.folder = "";
     state.query = "";
+    state.recentUploadIds.clear();
     searchInput.value = "";
     searchClear.hidden = true;
     state.files = [];
@@ -388,13 +499,16 @@
     });
     crumbs.innerHTML = crumbHtml.join("");
 
+    syncSortUi();
+
     if (state.loadingFiles) {
       renderSkeleton();
       return;
     }
 
     const q = state.query.trim().toLowerCase();
-    const visible = q ? state.files.filter((item) => String(item.name || "").toLowerCase().includes(q)) : state.files;
+    const filtered = q ? state.files.filter((item) => String(item.name || "").toLowerCase().includes(q)) : state.files;
+    const visible = sortFiles(filtered);
 
     if (!visible.length) {
       if (q) {
@@ -427,18 +541,21 @@
               }${shareDownloads > 0 ? `<i class="share-badge-dl">↓ ${shareDownloads}</i>` : ""}</button>`
             : "";
 
+        const isRecent = file.kind === "file" && state.recentUploadIds.has(file.id);
+        const recentBadge = isRecent ? '<span class="recent-badge">刚上传</span>' : "";
+
         const nameCell =
           file.kind === "folder"
             ? `<button type="button" class="file-name-btn" data-open="${openPath}"><span class="file-icon ${icon.cls}">${icon.svg}</span><strong title="${safeName}">${safeName}</strong></button>`
-            : `<span class="file-icon ${icon.cls}">${icon.svg}</span><strong title="${safeName}">${safeName}</strong>${shareBadge}`;
+            : `<span class="file-icon ${icon.cls}">${icon.svg}</span><strong title="${safeName}">${safeName}</strong>${recentBadge}${shareBadge}`;
 
-        const timeText = esc(
-          new Date(Number(file.updatedAt || 0) * 1000).toLocaleString("zh-CN", {
-            month: "2-digit",
-            day: "2-digit",
-            hour: "2-digit",
-            minute: "2-digit",
-          })
+        const updatedSec = Number(file.updatedAt || 0);
+        const createdSec = Number(file.createdAt || 0);
+        const timeText = esc(formatDateTime(updatedSec));
+        const timeTitle = esc(
+          createdSec > 0 && updatedSec > 0 && createdSec !== updatedSec
+            ? `最近更新：${formatDateTime(updatedSec, true)}（首次上传：${formatDateTime(createdSec, true)}）`
+            : `上传时间：${formatDateTime(updatedSec, true)}`
         );
 
         const actionsHtml =
@@ -446,9 +563,9 @@
             ? `<button type="button" class="table-button" data-open="${openPath}">打开</button>`
             : `<a class="table-button" href="/api/download?id=${encodeURIComponent(file.id)}" rel="noopener">下载</a><button type="button" class="table-button" data-share="${safeId}">分享</button>`;
 
-        return `<tr><td class="col-name"><div class="file-name">${nameCell}</div></td><td class="col-size">${
+        return `<tr${isRecent ? ' class="is-recent"' : ""}><td class="col-name"><div class="file-name">${nameCell}</div></td><td class="col-size">${
           file.kind === "folder" ? "文件夹" : esc(fmt(file.size))
-        }</td><td class="col-time">${timeText}</td><td class="col-actions align-right row-actions">${actionsHtml}<button type="button" class="table-button delete" data-delete="${safeId}">删除</button></td></tr>`;
+        }</td><td class="col-time" title="${timeTitle}">${timeText}</td><td class="col-actions align-right row-actions">${actionsHtml}<button type="button" class="table-button delete" data-delete="${safeId}">删除</button></td></tr>`;
       })
       .join("");
   }
@@ -511,6 +628,26 @@
     el.addEventListener("click", () => setStorage(el.dataset.storage));
   });
 
+  // 排序切换（工具栏下拉框与表头列按钮双向联动）
+  if (sortSelect) {
+    sortSelect.addEventListener("change", () => {
+      const [sortBy, sortDir] = String(sortSelect.value || "").split(":");
+      setSort(sortBy, sortDir);
+    });
+  }
+
+  sortButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const col = btn.dataset.sort;
+      if (!col) return;
+      if (state.sortBy === col) {
+        setSort(col, state.sortDir === "desc" ? "asc" : "desc");
+      } else {
+        setSort(col, col === "name" ? "asc" : "desc");
+      }
+    });
+  });
+
   // 搜索筛选
   searchInput.addEventListener("input", () => {
     state.query = searchInput.value;
@@ -531,6 +668,7 @@
     if (!target) return;
     state.folder = safeDecode(target.dataset.go);
     state.query = "";
+    state.recentUploadIds.clear();
     searchInput.value = "";
     searchClear.hidden = true;
     load();
@@ -549,6 +687,7 @@
     if (open) {
       state.folder = safeDecode(open.dataset.open);
       state.query = "";
+      state.recentUploadIds.clear();
       searchInput.value = "";
       searchClear.hidden = true;
       load();
@@ -678,6 +817,7 @@
 
     let okCount = 0;
     let overwriteCount = 0;
+    const uploadedIds = [];
     try {
       for (let idx = 0; idx < files.length; idx += 1) {
         const file = files[idx];
@@ -709,11 +849,16 @@
           });
         }
 
+        const uploadedId = info.direct ? compRes?.id : putRes?.id;
+        if (uploadedId) uploadedIds.push(uploadedId);
         const isOverwritten = info.direct ? Boolean(compRes?.overwritten) : Boolean(putRes?.overwritten);
         okCount += 1;
         if (isOverwritten) overwriteCount += 1;
         uploadBannerPct.textContent = "100%";
         uploadBannerFill.style.width = "100%";
+      }
+      if (uploadedIds.length) {
+        state.recentUploadIds = new Set(uploadedIds);
       }
       if (overwriteCount > 0 && okCount === 1) {
         toast("文件已覆盖更新，原取件码与链接保持有效", "success");

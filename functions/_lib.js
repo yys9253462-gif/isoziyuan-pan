@@ -358,6 +358,7 @@ export function filePayload(row) {
     storage: row.storage || "r2",
     size: Number(row.size || 0),
     contentType: row.content_type,
+    createdAt: Number(row.created_at ?? row.updated_at ?? 0),
     updatedAt: Number(row.updated_at),
   };
 }
