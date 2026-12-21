@@ -11,6 +11,9 @@ _headers text eol=lf
 *.html text eol=lf
 *.css text eol=lf
 *.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+.assetsignore text eol=lf
 *.png binary
 *.jpg binary
 *.jpeg binary

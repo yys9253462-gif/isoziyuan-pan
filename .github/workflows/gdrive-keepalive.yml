@@ -1,0 +1,59 @@
+name: 谷歌云盘定时自动保活续期
+
+on:
+  schedule:
+    # 世界协调时每 3 天凌晨 03:17（北京时间 11:17）自动执行，持续重置谷歌刷新令牌闲置计时器
+    - cron: "17 3 */3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  keepalive:
+    name: 刷新谷歌云盘授权令牌并探测隔离目录
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: 调用爱搜云盘保活接口并校验全部账号健康
+        env:
+          PAN_ORIGIN: https://pan.ailxw.com
+          KEEPALIVE_SECRET: ${{ secrets.PAN_KEEPALIVE_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEEPALIVE_SECRET}" ]; then
+            echo "缺少仓库加密密钥 PAN_KEEPALIVE_SECRET" >&2
+            exit 1
+          fi
+          tmp="$(mktemp)"
+          trap 'rm -f "$tmp"' EXIT
+          code="$(curl -4 -sS -o "$tmp" -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer ${KEEPALIVE_SECRET}" \
+            -H "Origin: ${PAN_ORIGIN}" \
+            -H "Content-Type: application/json" \
+            -H "User-Agent: Mozilla/5.0 (compatible; IsoziyuanPanKeepalive/1.0)" \
+            -d '{"trigger":"cron"}' \
+            "${PAN_ORIGIN}/api/gdrive/keepalive")"
+          echo "HTTP_STATUS=${code}"
+          if [ "$code" != "200" ]; then
+            echo "保活接口返回异常状态码: ${code}" >&2
+            cat "$tmp" >&2
+            exit 1
+          fi
+          python3 - "$tmp" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          summary = {
+              "allOk": data.get("allOk"),
+              "total": data.get("total"),
+              "okCount": data.get("okCount"),
+              "failCount": data.get("failCount"),
+              "trigger": data.get("trigger"),
+          }
+          print("KEEPALIVE_SUMMARY:", json.dumps(summary, ensure_ascii=False))
+          if not data.get("allOk"):
+              for item in data.get("results") or []:
+                  if not item.get("ok"):
+                      print("ACCOUNT_FAIL:", item.get("name"), item.get("error"), file=sys.stderr)
+              sys.exit(1)
+          PY
