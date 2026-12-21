@@ -6,7 +6,7 @@
   <title>文件管理 · 爱搜云盘</title>
   <meta name="description" content="爱搜云盘管理控制台：上传、整理多空间云端文件并生成 5 位取件码与安全分享链接。">
   <link rel="stylesheet" href="/tokens.css?v=3">
-  <link rel="stylesheet" href="/admin.css?v=6">
+  <link rel="stylesheet" href="/admin.css?v=7">
 </head>
 <body>
   <!-- 管理员登录视图 -->
@@ -618,8 +618,12 @@
 
       <div class="r2-toolbar">
         <span class="share-label">已连接的谷歌云盘账号</span>
-        <span class="gdrive-app-badge" id="gdriveAppBadge">正在检测应用配置…</span>
+        <div class="gdrive-toolbar-right">
+          <button type="button" class="table-button" id="runGdriveKeepalive" hidden>立即保活自检</button>
+          <span class="gdrive-app-badge" id="gdriveAppBadge">正在检测应用配置…</span>
+        </div>
       </div>
+      <div class="gdrive-keepalive-bar" id="gdriveKeepaliveBar" hidden></div>
       <div id="gdriveConnections"></div>
 
       <div class="gdrive-connect-card">
@@ -673,6 +677,6 @@
 
   <script src="/admin.js?v=3"></script>
   <script src="/r2-admin.js?v=2"></script>
-  <script src="/gdrive-admin.js?v=1"></script>
+  <script src="/gdrive-admin.js?v=2"></script>
 </body>
 </html>

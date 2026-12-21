@@ -63,6 +63,9 @@ export async function onRequestGet({ request, env }) {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
       tokenExpiry: tokens.tokenExpiry,
+      keepaliveStatus: "ok",
+      keepaliveAt: Math.floor(Date.now() / 1000),
+      keepaliveError: "",
     };
     const about = await fetchDriveAbout(env, tempAccount);
     const email = (about.email || "").trim().toLowerCase();
@@ -85,6 +88,9 @@ export async function onRequestGet({ request, env }) {
       existing.tokenExpiry = tokens.tokenExpiry;
       existing.email = about.email || existing.email;
       existing.displayName = about.displayName || existing.displayName;
+      existing.keepaliveStatus = "ok";
+      existing.keepaliveAt = Math.floor(Date.now() / 1000);
+      existing.keepaliveError = "";
       const root = await ensureRootFolder(env, existing, existing.rootFolderName || DEFAULT_ROOT_FOLDER);
       existing.rootFolderId = root.id;
       existing.rootFolderName = root.name;
@@ -122,6 +128,9 @@ export async function onRequestGet({ request, env }) {
       same.accessToken = tokens.accessToken;
       same.refreshToken = tokens.refreshToken;
       same.tokenExpiry = tokens.tokenExpiry;
+      same.keepaliveStatus = "ok";
+      same.keepaliveAt = Math.floor(Date.now() / 1000);
+      same.keepaliveError = "";
       if (verified.name) same.name = verified.name;
       same.displayName = about.displayName || same.displayName;
       const root = await ensureRootFolder(env, same, same.rootFolderName || verified.rootFolderName);
@@ -149,6 +158,9 @@ export async function onRequestGet({ request, env }) {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
       tokenExpiry: tokens.tokenExpiry,
+      keepaliveStatus: "ok",
+      keepaliveAt: Math.floor(Date.now() / 1000),
+      keepaliveError: "",
     };
     const root = await ensureRootFolder(env, account, account.rootFolderName);
     account.rootFolderId = root.id;

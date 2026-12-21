@@ -17,6 +17,8 @@
   const dialog = document.querySelector("#gdriveDialog");
   const connectionsEl = document.querySelector("#gdriveConnections");
   const appBadgeEl = document.querySelector("#gdriveAppBadge");
+  const keepaliveBtn = document.querySelector("#runGdriveKeepalive");
+  const keepaliveBarEl = document.querySelector("#gdriveKeepaliveBar");
   const appDetailsEl = document.querySelector("#gdriveAppDetails");
   const callbackUrlEl = document.querySelector("#gdriveCallbackUrl");
   const clientIdInput = document.querySelector("#gdriveClientId");
@@ -30,6 +32,41 @@
 
   let callbackUrl = `${location.origin}/api/gdrive/callback`;
   let renamingId = "";
+  let keepaliveSummary = null;
+
+  const pad2 = (n) => String(n).padStart(2, "0");
+
+  function formatStamp(sec) {
+    const ts = Number(sec || 0);
+    if (!Number.isFinite(ts) || ts <= 0) return "";
+    const d = new Date(ts * 1000);
+    if (Number.isNaN(d.getTime())) return "";
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+
+  function renderKeepaliveBar() {
+    const list = state.gdriveAccounts || [];
+    if (keepaliveBtn) keepaliveBtn.hidden = list.length === 0;
+    if (!keepaliveBarEl) return;
+    if (!list.length) {
+      keepaliveBarEl.hidden = true;
+      return;
+    }
+    keepaliveBarEl.hidden = false;
+    if (!keepaliveSummary || !keepaliveSummary.at) {
+      keepaliveBarEl.className = "gdrive-keepalive-bar";
+      keepaliveBarEl.innerHTML =
+        "<span>自动保活已就绪：云端定时任务每 3 天自动刷新一次授权令牌，也可随时点右上角手动自检。</span>";
+      return;
+    }
+    const modeLabel = keepaliveSummary.trigger === "cron" ? "云端定时保活" : "手动保活自检";
+    const stamp = formatStamp(keepaliveSummary.at);
+    const ok = Boolean(keepaliveSummary.allOk);
+    keepaliveBarEl.className = "gdrive-keepalive-bar " + (ok ? "is-ok" : "is-error");
+    keepaliveBarEl.innerHTML = ok
+      ? `<span>上次${esc(modeLabel)}（${esc(stamp)}）：全部 ${Number(keepaliveSummary.okCount || 0)} 个账号令牌与目录健康</span><span>每 3 天自动续期</span>`
+      : `<span>上次${esc(modeLabel)}（${esc(stamp)}）：${Number(keepaliveSummary.failCount || 0)} 个账号异常，请尽快点击「重新授权」</span>`;
+  }
 
   function selectedGdrive() {
     return (state.gdriveAccounts || []).find((a) => "gdrive:" + a.id === state.storage);
@@ -76,6 +113,7 @@
   }
 
   function renderGdriveConnections() {
+    renderKeepaliveBar();
     const list = state.gdriveAccounts || [];
     if (!list.length) {
       connectionsEl.innerHTML =
@@ -89,9 +127,16 @@
         if (renamingId === a.id) {
           return `<div class="r2-connection is-editing"><div class="gdrive-rename-row"><input class="gdrive-rename-input" data-gd-rename-input="${safeId}" maxlength="60" value="${safeName}" aria-label="输入新空间名称"><button type="button" class="table-button" data-gd-rename-save="${safeId}">保存</button><button type="button" class="table-button" data-gd-rename-cancel="1">取消</button></div></div>`;
         }
-        return `<div class="r2-connection"><div><b>${safeName}</b><small>${esc(
+        const statusTag =
+          a.keepaliveStatus === "ok"
+            ? `<span class="gdrive-health-tag is-ok">保活正常${a.keepaliveAt ? ` · ${esc(formatStamp(a.keepaliveAt).slice(5))}` : ""}</span>`
+            : a.keepaliveStatus === "error"
+            ? '<span class="gdrive-health-tag is-error">需要重新授权</span>'
+            : '<span class="gdrive-health-tag">待首次保活</span>';
+        const errorLine = a.keepaliveStatus === "error" && a.keepaliveError ? `<span class="gdrive-conn-error">${esc(a.keepaliveError)}</span>` : "";
+        return `<div class="r2-connection"><div><div class="gdrive-conn-head"><b>${safeName}</b>${statusTag}</div><small>${esc(
           a.email || "谷歌账号"
-        )} · 隔离目录：${esc(a.rootFolderName || "爱搜云盘")}</small></div><div class="gdrive-conn-actions"><button type="button" class="table-button" data-gd-rename="${safeId}">改名</button><button type="button" class="table-button" data-gd-reauth="${safeId}">重新授权</button><button type="button" class="table-button delete" data-gd-remove="${safeId}">移除</button></div></div>`;
+        )} · 隔离目录：${esc(a.rootFolderName || "爱搜云盘")}</small>${errorLine}</div><div class="gdrive-conn-actions"><button type="button" class="table-button" data-gd-rename="${safeId}">改名</button><button type="button" class="table-button" data-gd-reauth="${safeId}">重新授权</button><button type="button" class="table-button delete" data-gd-remove="${safeId}">移除</button></div></div>`;
       })
       .join("");
     if (renamingId) {
@@ -108,6 +153,7 @@
       const data = await api("/api/gdrive-accounts");
       state.gdriveApp = data.app || { configured: false, source: "none", clientId: "" };
       state.gdriveAccounts = data.accounts || [];
+      keepaliveSummary = data.keepalive || null;
       if (data.callbackUrl) callbackUrl = data.callbackUrl;
       renderAppStatus();
       renderGdriveSpaces();
@@ -159,6 +205,32 @@
   document.querySelector("#copyGdriveCallback").addEventListener("click", () => {
     copyText(callbackUrl, "谷歌授权回调地址");
   });
+
+  if (keepaliveBtn) {
+    keepaliveBtn.addEventListener("click", async () => {
+      keepaliveBtn.disabled = true;
+      setStatus(statusEl, "正在强制刷新所有谷歌云盘授权令牌并探测隔离目录…", "warn");
+      try {
+        const res = await api("/api/gdrive/keepalive", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        await loadGdriveAccounts();
+        if (res.allOk) {
+          setStatus(statusEl, `保活自检通过：全部 ${res.okCount} 个谷歌云盘账号令牌已续期且隔离目录正常。`, "success");
+          toast("谷歌云盘保活续期成功", "success");
+        } else {
+          setStatus(statusEl, `保活自检完成：${res.okCount} 个正常，${res.failCount} 个异常，请对异常账号点击「重新授权」。`, "error");
+          toast("部分谷歌云盘账号异常，请检查", "error");
+        }
+      } catch (error) {
+        setStatus(statusEl, error.message, "error");
+      } finally {
+        keepaliveBtn.disabled = false;
+      }
+    });
+  }
 
   saveAppBtn.addEventListener("click", async () => {
     saveAppBtn.disabled = true;

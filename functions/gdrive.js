@@ -4,6 +4,7 @@ import { bytesToBase64Url, constantTimeEqual, getSessionSecret, normalizePath } 
 const APP_KEY = "gdrive_oauth_app";
 const ACCOUNT_PREFIX = "gdrive_account:";
 const USAGE_PREFIX = "gdrive_usage:";
+const KEEPALIVE_LOG_KEY = "gdrive_keepalive_last";
 const STATE_COOKIE = "pan_gd_oauth";
 const STATE_TTL = 600;
 const FOLDER_MIME = "application/vnd.google-apps.folder";
@@ -151,6 +152,9 @@ export function publicGdriveAccount(account) {
     connectedAt: Number(account.createdAt || 0),
     updatedAt: Number(account.updatedAt || 0),
     hasToken: Boolean(account.refreshToken),
+    keepaliveStatus: account.keepaliveStatus || "unknown",
+    keepaliveAt: Number(account.keepaliveAt || 0),
+    keepaliveError: account.keepaliveError || "",
   };
 }
 
@@ -642,4 +646,91 @@ export async function scanGdriveUsage(env, account) {
     panBytes: Number(local?.bytes || 0),
     objects: Number(local?.objects || 0),
   };
+}
+
+// 读取最近一次全量保活巡检汇总（不含任何密钥或令牌）
+export async function readKeepaliveSummary(env) {
+  try {
+    const row = await env.DB.prepare("SELECT value FROM settings WHERE key = ?1").bind(KEEPALIVE_LOG_KEY).first();
+    if (!row?.value) return null;
+    return JSON.parse(row.value);
+  } catch {
+    return null;
+  }
+}
+
+// 对全部或指定谷歌云盘账号强制用刷新令牌换发新令牌并探测隔离目录健康，持续重置谷歌闲置回收计时器
+export async function keepaliveGdriveAccounts(env, { accountId = "", trigger = "cron" } = {}) {
+  await ensureGdriveSchema(env);
+  const now = Math.floor(Date.now() / 1000);
+  const accounts = accountId ? [await getGdriveAccount(env, accountId)] : await listGdriveAccounts(env);
+  const results = [];
+  let okCount = 0;
+  let failCount = 0;
+
+  for (const account of accounts) {
+    const item = {
+      id: account.id,
+      name: account.name,
+      email: account.email || "",
+      ok: false,
+      checkedAt: now,
+      error: "",
+    };
+    try {
+      await getValidAccessToken(env, account, { forceRefresh: true });
+      const about = await fetchDriveAbout(env, account);
+      if (about.email) account.email = about.email;
+      if (about.displayName) account.displayName = about.displayName;
+      if (account.rootFolderId) {
+        const rootCheck = await gdriveFetch(
+          env,
+          account,
+          `${DRIVE_API}/files/${encodeURIComponent(account.rootFolderId)}?fields=id,name,trashed,mimeType`,
+          { method: "GET" }
+        );
+        if (!rootCheck.ok) {
+          throw new Error(`专属隔离目录不可访问（状态码 ${rootCheck.status}）`);
+        }
+        const rootInfo = await rootCheck.json().catch(() => ({}));
+        if (!rootInfo.id || rootInfo.trashed || rootInfo.mimeType !== FOLDER_MIME) {
+          throw new Error("专属隔离目录已被移入回收站或删除，请检查谷歌云盘");
+        }
+      }
+      account.keepaliveStatus = "ok";
+      account.keepaliveAt = now;
+      account.keepaliveError = "";
+      await saveGdriveAccount(env, account);
+      item.ok = true;
+      item.email = account.email || item.email;
+      okCount += 1;
+    } catch (error) {
+      const msg = String(error?.message || "谷歌云盘保活续期失败").slice(0, 160);
+      account.keepaliveStatus = "error";
+      account.keepaliveAt = now;
+      account.keepaliveError = msg;
+      await saveGdriveAccount(env, account).catch(() => undefined);
+      item.error = msg;
+      failCount += 1;
+    }
+    results.push(item);
+  }
+
+  const summary = {
+    at: now,
+    trigger: String(trigger || "cron").slice(0, 32),
+    total: accounts.length,
+    okCount,
+    failCount,
+    allOk: failCount === 0,
+    results,
+  };
+  if (!accountId) {
+    await env.DB
+      .prepare("INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at")
+      .bind(KEEPALIVE_LOG_KEY, JSON.stringify(summary), now)
+      .run()
+      .catch(() => undefined);
+  }
+  return summary;
 }

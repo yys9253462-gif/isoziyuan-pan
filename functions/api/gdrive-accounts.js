@@ -7,6 +7,7 @@ import {
   listGdriveAccounts,
   publicGdriveAccount,
   publicOAuthAppConfig,
+  readKeepaliveSummary,
   saveGdriveAccount,
   saveOAuthAppConfig,
 } from "../gdrive.js";
@@ -16,11 +17,16 @@ export async function onRequestGet({ request, env }) {
   if (denied) return denied;
   try {
     await ensureGdriveSchema(env);
-    const [app, accounts] = await Promise.all([getOAuthAppConfig(env), listGdriveAccounts(env)]);
+    const [app, accounts, keepalive] = await Promise.all([
+      getOAuthAppConfig(env),
+      listGdriveAccounts(env),
+      readKeepaliveSummary(env),
+    ]);
     return json({
       app: publicOAuthAppConfig(app),
       callbackUrl: buildCallbackUrl(request),
       accounts: accounts.map(publicGdriveAccount),
+      keepalive,
     });
   } catch (error) {
     console.error(JSON.stringify({ scope: "gdrive-accounts:get", error: String(error?.message || error) }));

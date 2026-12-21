@@ -1,0 +1,9 @@
+# 排除纯测试脚本与独立定时保活函数源码，避免作为静态资源暴露到公网
+tests/**
+keepalive-worker/**
+*.sql
+*.bat
+DESIGN.md
+AGENTS.md
+README.md
+wrangler.jsonc

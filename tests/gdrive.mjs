@@ -7,7 +7,9 @@ import * as middleware from "../functions/api/_middleware.js";
 import * as gdriveAccounts from "../functions/api/gdrive-accounts.js";
 import * as gdriveAuthStart from "../functions/api/gdrive/auth-start.js";
 import * as gdriveCallback from "../functions/api/gdrive/callback.js";
+import * as gdriveKeepalive from "../functions/api/gdrive/keepalive.js";
 import * as gdriveUsage from "../functions/api/gdrive-usage.js";
+import keepaliveWorker from "../keepalive-worker/index.js";
 import * as files from "../functions/api/files.js";
 import * as folders from "../functions/api/folder.js";
 import * as uploadUrl from "../functions/api/upload-url.js";
@@ -45,6 +47,7 @@ function prepare(sql) {
 const env = {
   ADMIN_PASSWORD: "fixture-admin-password-only",
   SESSION_SECRET: "fixture-gdrive-session-secret-only-32bytes",
+  KEEPALIVE_SECRET: "fixture-keepalive-secret-only-32bytes",
   CF_ACCOUNT_ID: "c21081d20d9d782cf3ce39dddc17645b",
   DB: { prepare },
 };
@@ -57,6 +60,7 @@ const uploadSessions = new Map();
 let driveSeq = 1;
 let refreshCalls = 0;
 let forceDownloadStatus = 0;
+let forceRefreshFail = false;
 let lastAuthTokenUsed = "";
 
 async function readBodyBytes(body) {
@@ -104,6 +108,9 @@ globalThis.fetch = async (input, options = {}) => {
     }
     if (grant === "refresh_token") {
       refreshCalls += 1;
+      if (forceRefreshFail) {
+        return new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400, headers: { "Content-Type": "application/json" } });
+      }
       return new Response(
         JSON.stringify({
           access_token: `fixture-access-token-refreshed-${refreshCalls}`,
@@ -449,6 +456,55 @@ const usageJson = await usageRes.json();
 eq(usageJson.gdrive.ok, true, "容量统计应返回成功标志");
 eq(usageJson.gdrive.objects, 2, "应准确统计本网盘隔离空间内的文件数");
 eq(usageJson.gdrive.limitBytes, 16106127360, "应返回谷歌云盘真实总配额字节数");
+
+// 6.5 纯云端定时保活接口与定时边缘函数全链路检验
+// 未携带有效凭据必须返回 401
+eq((await runApi(gdriveKeepalive, "POST", "/api/gdrive/keepalive", { body: {} })).status, 401, "无凭据调用保活接口必须返回 401");
+eq(
+  (
+    await runApi(gdriveKeepalive, "POST", "/api/gdrive/keepalive", {
+      body: {},
+      headers: { Authorization: "Bearer wrong-keepalive-token-123456" },
+    })
+  ).status,
+  401,
+  "错误保活密钥必须返回 401"
+);
+eq((await keepaliveWorker.fetch()).status, 404, "定时边缘函数公网访问入口必须返回 404 隐藏");
+
+// 正常持保活密钥触发全量保活：强制刷新令牌并探测隔离目录，写入巡检汇总
+const beforeCronRefresh = refreshCalls;
+const cronKeepRes = await runApi(gdriveKeepalive, "POST", "/api/gdrive/keepalive", {
+  body: {},
+  headers: { Authorization: `Bearer ${env.KEEPALIVE_SECRET}`, Origin: "https://pan.ailxw.com" },
+});
+eq(cronKeepRes.status, 200, "持有正确保活密钥触发保活接口应返回 200");
+const cronKeepJson = await cronKeepRes.json();
+eq(cronKeepJson.allOk, true, "定时保活应报告全部健康");
+eq(cronKeepJson.trigger, "cron", "持独立密钥调用应记录为定时触发");
+eq(cronKeepJson.okCount, 1, "应成功保活 1 个谷歌账号");
+eq(refreshCalls, beforeCronRefresh + 1, "定时保活必须强制执行一次刷新令牌换发");
+
+const accAfterKeep = await (await runApi(gdriveAccounts, "GET", "/api/gdrive-accounts", { headers: { Cookie: adminCookie } })).json();
+eq(accAfterKeep.accounts[0].keepaliveStatus, "ok", "账号状态应记录为保活正常");
+ok(accAfterKeep.accounts[0].keepaliveAt > 0, "账号应记录最近保活时间戳");
+eq(accAfterKeep.keepalive.trigger, "cron", "账号列表接口应回传最近一次全量保活汇总");
+
+// 模拟刷新令牌被撤销场景：保活应记录故障原因而不崩溃
+forceRefreshFail = true;
+const failKeepRes = await runApi(gdriveKeepalive, "POST", "/api/gdrive/keepalive", {
+  body: {},
+  headers: { Cookie: adminCookie },
+});
+eq(failKeepRes.status, 200, "单账号保活异常应完整返回诊断汇总");
+const failKeepJson = await failKeepRes.json();
+eq(failKeepJson.allOk, false, "令牌失效时保活汇总 allOk 应为 false");
+eq(failKeepJson.failCount, 1, "应准确计入 1 个异常账号");
+eq(failKeepJson.trigger, "manual", "管理员会话调用应记录为手动触发");
+const accAfterFail = await (await runApi(gdriveAccounts, "GET", "/api/gdrive-accounts", { headers: { Cookie: adminCookie } })).json();
+eq(accAfterFail.accounts[0].keepaliveStatus, "error", "令牌失效后账号状态应标为异常");
+ok(accAfterFail.accounts[0].keepaliveError.includes("重新授权"), "账号异常原因应提示重新授权");
+forceRefreshFail = false;
 
 // 7. 空间非空禁删保护 + 级联删除文件与目录 + 安全移除连接
 const delAccBlocked = await runApi(gdriveAccounts, "DELETE", "/api/gdrive-accounts", {
