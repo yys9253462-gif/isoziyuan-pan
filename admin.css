@@ -626,6 +626,23 @@ select option {
   box-shadow: 0 0 8px rgba(96, 165, 250, 0.45);
 }
 
+.storage-dot.gdrive {
+  background: var(--gdrive-dot);
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.45);
+}
+
+#r2Spaces,
+#gdriveSpaces {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+#r2Spaces:empty,
+#gdriveSpaces:empty {
+  display: none;
+}
+
 .sidebar-bottom {
   display: grid;
   gap: 3px;
@@ -2065,14 +2082,16 @@ td:first-child {
   margin: 0;
 }
 
-#r2Connections {
+#r2Connections,
+#gdriveConnections {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin-bottom: 16px;
 }
 
-#r2Connections > .muted {
+#r2Connections > .muted,
+#gdriveConnections > .muted {
   margin: 0;
   font-size: 12.5px;
 }
@@ -2111,6 +2130,143 @@ td:first-child {
   font-size: 11.5px;
   color: var(--text-muted);
   overflow-wrap: anywhere;
+}
+
+.gdrive-conn-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.gdrive-conn-actions .table-button {
+  margin-left: 0;
+}
+
+.gdrive-rename-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.gdrive-rename-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  margin-top: 0;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  border-radius: var(--r-sm);
+}
+
+.usage-part {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.usage-sep {
+  display: inline-block;
+  margin: 0 5px;
+  opacity: 0.55;
+}
+
+.gdrive-app-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: var(--r-pill);
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.gdrive-app-badge.is-ready {
+  color: var(--success-text);
+  background: var(--success-soft);
+  border-color: var(--success-border);
+}
+
+.gdrive-app-badge.is-missing {
+  color: var(--warn-text);
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+}
+
+.gdrive-connect-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  margin-bottom: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+
+.gdrive-connect-card .share-label {
+  margin: 0;
+}
+
+.gdrive-connect-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+
+.gdrive-connect-actions small {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.gdrive-callback-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 8px 0 12px;
+  padding: 8px 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+
+.gdrive-callback-row code {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--accent-text);
+  overflow-wrap: anywhere;
+}
+
+.gdrive-app-save-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.gdrive-app-save-row .muted {
+  font-size: 12px;
+}
+
+.gdrive-steps {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--text-muted);
+}
+
+.gdrive-steps li + li {
+  margin-top: 3px;
 }
 
 /* ---------- 12. 轻提示吐司 ---------- */
@@ -2219,7 +2375,8 @@ td:first-child {
     gap: 6px;
   }
 
-  #r2Spaces {
+  #r2Spaces,
+  #gdriveSpaces {
     flex-direction: row;
     gap: 6px;
   }
@@ -2239,7 +2396,7 @@ td:first-child {
 
   .sidebar-bottom {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
     margin-top: 10px;
   }
@@ -2412,7 +2569,7 @@ td:first-child {
   }
 
   .sidebar-bottom {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
   }
 
@@ -2426,5 +2583,29 @@ td:first-child {
   .sidebar-bottom > * svg {
     width: 13px;
     height: 13px;
+  }
+
+  .r2-connection {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .gdrive-conn-actions {
+    width: 100%;
+  }
+
+  .gdrive-conn-actions .table-button {
+    flex: 1 1 0;
+    min-height: 34px;
+  }
+
+  .gdrive-callback-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .gdrive-app-save-row .button {
+    width: 100%;
   }
 }

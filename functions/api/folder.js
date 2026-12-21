@@ -2,6 +2,14 @@ import { ancestorFolders, errorResponse, isAdmin, json, objectKey, requireAdmin,
 import { awsKey } from "../aws.js";
 import { getAwsConfig } from "../storage.js";
 import { parseStorage, getAccount, databaseKey } from "../r2-accounts.js";
+import {
+  createDriveFolder,
+  deleteDriveItem,
+  gdriveDatabaseKey,
+  getGdriveAccount,
+  resolveParentDriveId,
+  saveGdriveItem,
+} from "../gdrive.js";
 
 export async function onRequestPost({ request, env }) {
   const denied = requireAdmin(await isAdmin(request, env));
@@ -15,15 +23,21 @@ export async function onRequestPost({ request, env }) {
   } catch {
     return json({ error: "存储空间无效" }, 400);
   }
-  const { storage, storageId } = space;
+  const { storage, storageId, provider, accountId } = space;
   const { folder, name } = splitPath(path.slice(0, -1));
   if (!name || name.length > 180) return json({ error: "文件夹名称无效" }, 400);
   const id = crypto.randomUUID();
   const now = Math.floor(Date.now() / 1000);
+  let createdDriveId = "";
+  let gdriveAccount = null;
   try {
     let key = objectKey(path);
     let keyFor = (p) => objectKey(p);
-    if (storageId) {
+    if (provider === "gdrive") {
+      gdriveAccount = await getGdriveAccount(env, accountId);
+      key = gdriveDatabaseKey(gdriveAccount.id, path);
+      keyFor = (p) => gdriveDatabaseKey(gdriveAccount.id, p);
+    } else if (storageId) {
       const account = await getAccount(env, storageId);
       key = databaseKey(account, path);
       keyFor = (p) => databaseKey(account, p);
@@ -48,7 +62,11 @@ export async function onRequestPost({ request, env }) {
       }
     }
 
-    if (!storageId && storage === "r2") {
+    let parentDriveId = "";
+    if (provider === "gdrive") {
+      parentDriveId = await resolveParentDriveId(env, gdriveAccount, folder);
+      createdDriveId = await createDriveFolder(env, gdriveAccount, name, parentDriveId);
+    } else if (!storageId && storage === "r2") {
       await env.R2.put(key, new Uint8Array(0), { httpMetadata: { contentType: "application/x-directory" } });
     }
     await env.DB
@@ -57,8 +75,14 @@ export async function onRequestPost({ request, env }) {
       )
       .bind(id, storage, key, name, folder, now, storageId)
       .run();
+    if (provider === "gdrive" && createdDriveId) {
+      await saveGdriveItem(env, { fileId: id, accountId: gdriveAccount.id, driveId: createdDriveId, parentDriveId });
+    }
     return json({ ok: true });
   } catch (error) {
+    if (gdriveAccount && createdDriveId) {
+      await deleteDriveItem(env, gdriveAccount, createdDriveId).catch(() => undefined);
+    }
     return errorResponse(error, "创建文件夹失败");
   }
 }

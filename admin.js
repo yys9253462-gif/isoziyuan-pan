@@ -70,11 +70,18 @@
     aws: null,
     usage: null,
     r2Accounts: [],
+    gdriveAccounts: [],
+    gdriveApp: null,
   };
 
   let r2Helpers = {
     loadR2Accounts: async () => {},
     selectedR2: () => undefined,
+  };
+
+  let gdriveHelpers = {
+    loadGdriveAccounts: async () => {},
+    selectedGdrive: () => undefined,
   };
 
   let toastTimer = null;
@@ -290,12 +297,14 @@
   bindBackdropClose(confirmDialog, () => finishConfirm(false));
 
   function updateSpaceCount() {
-    const count = 2 + (state.r2Accounts ? state.r2Accounts.length : 0);
+    const count = 2 + (state.r2Accounts ? state.r2Accounts.length : 0) + (state.gdriveAccounts ? state.gdriveAccounts.length : 0);
     const badge = document.querySelector("#spaceCount");
     if (badge) badge.textContent = String(count);
   }
 
   function currentSpaceLabel() {
+    const selectedGdrive = gdriveHelpers.selectedGdrive();
+    if (selectedGdrive) return selectedGdrive.name;
     const selected = r2Helpers.selectedR2();
     if (selected) return selected.name;
     return state.storage === "aws" ? "AWS S3" : "Cloudflare R2";
@@ -352,7 +361,9 @@
     button.classList.add("is-spinning");
     if (!state.usage) hint.textContent = "正在遍历储存桶，首次统计请稍候…";
     try {
-      const endpoint = space.startsWith("r2:")
+      const endpoint = space.startsWith("gdrive:")
+        ? "/api/gdrive-usage?id=" + encodeURIComponent(space.slice(7)) + (force ? "&refresh=1" : "")
+        : space.startsWith("r2:")
         ? "/api/r2-usage?id=" + encodeURIComponent(space.slice(3)) + (force ? "&refresh=1" : "")
         : "/api/storage-usage" + (force ? "?refresh=1" : "");
       const data = await api(endpoint);
@@ -373,8 +384,9 @@
     const hint = document.querySelector("#usageHint");
     const fill = document.querySelector("#usageFill");
     const note = document.querySelector("#usageNote");
+    const isGdrive = state.storage.startsWith("gdrive:");
     const isAws = state.storage === "aws";
-    const data = state.usage ? (isAws ? state.usage.aws : state.usage.r2) : null;
+    const data = state.usage ? (isGdrive ? state.usage.gdrive : isAws ? state.usage.aws : state.usage.r2) : null;
     const blank = (text, extra = "") => {
       value.textContent = "—";
       hint.textContent = text;
@@ -384,11 +396,33 @@
       note.textContent = extra;
     };
     if (!data) {
-      blank(isAws ? "暂无统计数据" : "正在遍历储存桶…");
+      blank(isGdrive ? "正在读取谷歌云盘容量…" : isAws ? "暂无统计数据" : "正在遍历储存桶…");
       return;
     }
     if (!data.ok && !data.stale) {
       blank("统计失败，可点击右上角重试", data.error || "");
+      return;
+    }
+    if (isGdrive) {
+      const bytes = Number(data.bytes || 0);
+      const limit = Number(data.limitBytes || 0);
+      const panBytes = Number(data.panBytes || 0);
+      const objects = Number(data.objects || 0);
+      const pct = limit > 0 ? Math.min(100, (bytes / limit) * 100) : 0;
+      value.textContent = fmtDec(bytes);
+      hint.textContent = `本网盘 ${objects} 个文件 · 占 ${fmtDec(panBytes)}`;
+      hint.title = `${data.email || "谷歌云盘"} · 专属隔离目录：${data.rootFolderName || "爱搜云盘"}`;
+      fill.style.width = limit > 0 ? (bytes > 0 ? Math.max(pct, 2) : 0) + "%" : "0";
+      fill.className = pct >= 90 ? "danger" : pct >= 70 ? "warn" : "";
+      const stamp = state.usage.at ? new Date(state.usage.at * 1000).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : "—";
+      const parts = [
+        limit > 0 ? `总配额 ${fmtDec(limit)}（${pct.toFixed(pct < 10 ? 1 : 0)}%）` : "不限容量配额",
+        `目录：${data.rootFolderName || "爱搜云盘"}`,
+        `${stamp} 更新`,
+      ];
+      if (state.usage.cached) parts.push("缓存");
+      if (data.stale) parts.push("沿用上次结果");
+      note.innerHTML = parts.map((p) => `<span class="usage-part">${esc(p)}</span>`).join('<span class="usage-sep" aria-hidden="true">·</span>');
       return;
     }
     if (isAws && !data.enabled) {
@@ -473,14 +507,33 @@
   function render() {
     const folders = state.files.filter((x) => x.kind === "folder");
     const files = state.files.filter((x) => x.kind === "file");
+    const selectedGdrive = gdriveHelpers.selectedGdrive();
     const selected = r2Helpers.selectedR2();
 
     document.querySelector("#fileCount").textContent = String(files.length);
     document.querySelector("#folderCount").textContent = String(folders.length);
-    document.querySelector("#storageName").textContent = selected ? selected.name : state.storage === "aws" ? "AWS S3" : "R2";
-    document.querySelector("#storageHint").textContent =
-      state.storage === "aws" ? state.aws?.bucket || "未配置" : selected?.bucket || "Cloudflare R2";
+    document.querySelector("#storageName").textContent = selectedGdrive
+      ? selectedGdrive.name
+      : selected
+      ? selected.name
+      : state.storage === "aws"
+      ? "AWS S3"
+      : "R2";
+    document.querySelector("#storageHint").textContent = selectedGdrive
+      ? selectedGdrive.email || `隔离目录：${selectedGdrive.rootFolderName || "爱搜云盘"}`
+      : state.storage === "aws"
+      ? state.aws?.bucket || "未配置"
+      : selected?.bucket || "Cloudflare R2";
     document.querySelector("#activeSpaceBadge").textContent = currentSpaceLabel();
+    const footerNote = document.querySelector("#footerNoteText");
+    if (footerNote) {
+      if (selectedGdrive) {
+        footerNote.innerHTML = `当前空间仅申请谷歌自建文件权限，读写严格隔离于专属目录 <code>${esc(selectedGdrive.rootFolderName || "爱搜云盘")}</code>，刷新令牌经加密存储且绝不触碰盘内其他私密资料。`;
+      } else {
+        footerNote.innerHTML =
+          "当前网盘使用独立数据库与 <code>pan-cloudflare/</code> 隔离前缀，外部对象密钥经加密存储且仅写不可回读。";
+      }
+    }
 
     notice.hidden = !(state.storage === "aws" && !state.aws?.enabled);
 
@@ -796,7 +849,14 @@
           reject(new Error(err));
         }
       };
-      xhr.onerror = () => reject(new Error("网络异常，上传已中断"));
+      xhr.onerror = () =>
+        reject(
+          new Error(
+            info.direct && info.provider === "gdrive"
+              ? "大文件需浏览器直连谷歌云盘上传，当前网络无法访问谷歌接口，请检查代理后重试"
+              : "网络异常，上传已中断"
+          )
+        );
       xhr.send(file);
     });
   }
@@ -845,7 +905,13 @@
           compRes = await api("/api/upload-complete", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ path: folder + file.name, storage: space, size: file.size, contentType: file.type }),
+            body: JSON.stringify({
+              path: folder + file.name,
+              storage: space,
+              size: file.size,
+              contentType: file.type,
+              ...(info.provider === "gdrive" && putRes?.id ? { driveId: putRes.id } : {}),
+            }),
           });
         }
 
@@ -1192,13 +1258,37 @@
     }
   });
 
+  function consumeGdriveReturnParams() {
+    const params = new URLSearchParams(location.search);
+    const status = params.get("gdrive_status");
+    if (!status) return null;
+    const msg = params.get("gdrive_msg") || "";
+    const space = params.get("space") || "";
+    params.delete("gdrive_status");
+    params.delete("gdrive_msg");
+    params.delete("space");
+    const nextSearch = params.toString();
+    const cleanUrl = location.pathname + (nextSearch ? `?${nextSearch}` : "") + location.hash;
+    history.replaceState(null, "", cleanUrl);
+    return { status, msg, space };
+  }
+
   function showApp() {
     authView.hidden = true;
     appView.hidden = false;
-    loadUsage();
-    Promise.all([loadAws(), r2Helpers.loadR2Accounts()])
+    const oauthReturn = consumeGdriveReturnParams();
+    Promise.all([loadAws(), r2Helpers.loadR2Accounts(), gdriveHelpers.loadGdriveAccounts()])
       .then(() => {
         updateSpaceCount();
+        if (oauthReturn?.status === "ok" && oauthReturn.space && oauthReturn.space.startsWith("gdrive:")) {
+          if (oauthReturn.msg) toast(oauthReturn.msg, "success");
+          setStorage(oauthReturn.space);
+          return;
+        }
+        if (oauthReturn?.status === "error" && oauthReturn.msg) {
+          toast(oauthReturn.msg, "error");
+        }
+        loadUsage();
         return load();
       })
       .catch((error) => toast(error.message, "error"));
@@ -1225,8 +1315,12 @@
     confirmAction,
     bindBackdropClose,
     updateSpaceCount,
+    render,
     setR2Helpers(helpers) {
       r2Helpers = { ...r2Helpers, ...helpers };
+    },
+    setGdriveHelpers(helpers) {
+      gdriveHelpers = { ...gdriveHelpers, ...helpers };
     },
   };
 

@@ -3,13 +3,32 @@ import { getSessionSecret, normalizePath, safeContentDisposition } from "./_lib.
 
 const KEY = "r2_account:";
 
+export function isGdriveStorageId(storageId) {
+  return typeof storageId === "string" && /^gd:[0-9a-f-]{36}$/.test(storageId);
+}
+
+export function gdriveAccountIdFromStorageId(storageId) {
+  if (!isGdriveStorageId(storageId)) throw new Error("谷歌云盘空间编号无效");
+  return storageId.slice(3);
+}
+
 export function parseStorage(value = "r2") {
-  if (value === "r2" || value === "aws") return { storage: value, storageId: "" };
-  if (/^r2:[0-9a-f-]{36}$/.test(value)) return { storage: "r2", storageId: value.slice(3) };
+  if (value === "r2" || value === "aws") {
+    return { storage: value, storageId: "", provider: value, accountId: "" };
+  }
+  if (/^r2:[0-9a-f-]{36}$/.test(value)) {
+    const accountId = value.slice(3);
+    return { storage: "r2", storageId: accountId, provider: "r2-remote", accountId };
+  }
+  if (/^gdrive:[0-9a-f-]{36}$/.test(value)) {
+    const accountId = value.slice(7);
+    return { storage: "r2", storageId: `gd:${accountId}`, provider: "gdrive", accountId };
+  }
   throw new Error("存储空间无效");
 }
 
 export function spaceOf(row) {
+  if (isGdriveStorageId(row.storage_id)) return `gdrive:${row.storage_id.slice(3)}`;
   return row.storage_id ? `r2:${row.storage_id}` : row.storage || "r2";
 }
 

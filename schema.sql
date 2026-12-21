@@ -38,3 +38,12 @@ CREATE TABLE IF NOT EXISTS storage_usage (
   bytes INTEGER NOT NULL DEFAULT 0,
   downloads INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS gdrive_items (
+  file_id TEXT PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+  account_id TEXT NOT NULL,
+  drive_id TEXT NOT NULL,
+  parent_drive_id TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_gdrive_items_account ON gdrive_items(account_id, drive_id);

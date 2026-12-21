@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>文件管理 · 爱搜云盘</title>
   <meta name="description" content="爱搜云盘管理控制台：上传、整理多空间云端文件并生成 5 位取件码与安全分享链接。">
-  <link rel="stylesheet" href="/tokens.css?v=2">
-  <link rel="stylesheet" href="/admin.css?v=5">
+  <link rel="stylesheet" href="/tokens.css?v=3">
+  <link rel="stylesheet" href="/admin.css?v=6">
 </head>
 <body>
   <!-- 管理员登录视图 -->
@@ -110,6 +110,7 @@
           </button>
 
           <div id="r2Spaces"></div>
+          <div id="gdriveSpaces"></div>
 
           <button type="button" class="storage-tab" data-storage="aws">
             <span class="storage-dot aws" aria-hidden="true"></span>
@@ -125,6 +126,12 @@
       </div>
 
       <div class="sidebar-bottom">
+        <button type="button" class="settings-link" id="openGdriveSettings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path>
+          </svg>
+          <span>谷歌云盘管理</span>
+        </button>
         <button type="button" class="settings-link" id="openR2Settings">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
@@ -376,7 +383,7 @@
             <polyline points="20 6 9 17 4 12"></polyline>
           </svg>
         </span>
-        <span>当前网盘使用独立数据库与 <code>pan-cloudflare/</code> 隔离前缀，外部对象密钥经加密存储且仅写不可回读。</span>
+        <span id="footerNoteText">当前网盘使用独立数据库与 <code>pan-cloudflare/</code> 隔离前缀，外部对象密钥经加密存储且仅写不可回读。</span>
       </div>
     </main>
   </div>
@@ -597,9 +604,75 @@
     </form>
   </dialog>
 
+  <!-- 谷歌云盘管理与一键授权弹窗 -->
+  <dialog id="gdriveDialog" class="settings-dialog">
+    <form method="dialog">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">独立隔离云盘空间</p>
+          <h2>谷歌云盘管理</h2>
+          <p class="muted">采用官方网页授权且仅申请本应用自建文件权限，只在专属隔离目录内读写，绝不触碰盘内原有私密资料。</p>
+        </div>
+        <button type="button" class="close-button" id="gdriveCloseTop" aria-label="关闭">×</button>
+      </div>
+
+      <div class="r2-toolbar">
+        <span class="share-label">已连接的谷歌云盘账号</span>
+        <span class="gdrive-app-badge" id="gdriveAppBadge">正在检测应用配置…</span>
+      </div>
+      <div id="gdriveConnections"></div>
+
+      <div class="gdrive-connect-card">
+        <p class="share-label">一键网页授权绑定新账号</p>
+        <div class="settings-grid">
+          <label for="gdriveSpaceName">空间显示名称（选填）<input id="gdriveSpaceName" maxlength="60" placeholder="留空自动使用谷歌邮箱命名"></label>
+          <label for="gdriveRootFolder">盘内专属隔离目录名<input id="gdriveRootFolder" maxlength="60" value="爱搜云盘" placeholder="默认：爱搜云盘"></label>
+        </div>
+        <div class="gdrive-connect-actions">
+          <button type="button" class="button gdrive-auth-btn" id="startGdriveAuth">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path>
+            </svg>
+            <span>一键网页授权连接谷歌云盘</span>
+          </button>
+          <small class="muted">点击后跳转谷歌官方授权页，点一下「允许」即自动返回并绑定完成。</small>
+        </div>
+      </div>
+
+      <details class="cors-help" id="gdriveAppDetails">
+        <summary>谷歌开放平台应用配置（所有谷歌账号共用，只需配置一次）</summary>
+        <p>请先在谷歌云控制台创建一个网页应用凭据，并将下方回调地址添加到「已获授权的重定向网址」中：</p>
+        <div class="gdrive-callback-row">
+          <code id="gdriveCallbackUrl">https://pan.ailxw.com/api/gdrive/callback</code>
+          <button type="button" class="table-button" id="copyGdriveCallback">复制回调地址</button>
+        </div>
+        <div class="settings-grid">
+          <label for="gdriveClientId">应用编号（客户端编号）<input id="gdriveClientId" autocomplete="off" placeholder="形如 xxxxx.apps.googleusercontent.com"></label>
+          <label for="gdriveClientSecret">应用密钥（客户端密钥）<input id="gdriveClientSecret" type="password" autocomplete="new-password" placeholder="已保存时留空沿用原值"></label>
+        </div>
+        <div class="gdrive-app-save-row">
+          <span class="muted" id="gdriveAppSourceHint">密钥经加密保存于数据库，永不回传前端明文。</span>
+          <button type="button" class="button secondary" id="saveGdriveApp">保存应用配置</button>
+        </div>
+        <ol class="gdrive-steps">
+          <li>在谷歌云控制台启用「谷歌云端硬盘接口」服务。</li>
+          <li>进入授权同意屏幕：个人账号请点击「发布应用」进入正式状态，否则谷歌会每 7 天强制过期刷新令牌。</li>
+          <li>创建网页应用客户端编号，填入上方回调地址后复制编号与密钥保存到此处即可。</li>
+        </ol>
+      </details>
+
+      <p id="gdriveStatus" class="dialog-status"></p>
+      <div class="dialog-actions">
+        <span></span>
+        <button type="button" class="button secondary" id="gdriveClose">关闭</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="/admin.js?v=2"></script>
+  <script src="/admin.js?v=3"></script>
   <script src="/r2-admin.js?v=2"></script>
+  <script src="/gdrive-admin.js?v=1"></script>
 </body>
 </html>

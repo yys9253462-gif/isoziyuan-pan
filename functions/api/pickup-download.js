@@ -1,7 +1,8 @@
 import { errorResponse, json, safeContentDisposition, safeDownloadHeaders, verifyPickupTicket } from "../_lib.js";
 import { presignedUrl } from "../aws.js";
 import { getAwsConfig, reserveAwsTransfer } from "../storage.js";
-import { remoteDownload } from "../r2-accounts.js";
+import { gdriveAccountIdFromStorageId, isGdriveStorageId, remoteDownload } from "../r2-accounts.js";
+import { downloadDriveFile, getGdriveAccount, getGdriveItem } from "../gdrive.js";
 
 function redirectDownload(location) {
   return new Response(null, {
@@ -36,8 +37,22 @@ export async function onRequestGet({ request, env }) {
     let remoteUrl = null;
     let awsUrl = null;
     let nativeObject = null;
+    let gdriveStream = null;
 
-    if (row.storage_id) {
+    if (isGdriveStorageId(row.storage_id)) {
+      const account = await getGdriveAccount(env, gdriveAccountIdFromStorageId(row.storage_id));
+      const item = await getGdriveItem(env, row.file_id);
+      if (!item?.drive_id) return json({ error: "分享的文件已被删除" }, 404);
+      const upstream = await downloadDriveFile(env, account, item.drive_id, request.headers.get("Range") || "");
+      if (upstream.status === 404) return json({ error: "分享的文件已被删除" }, 404);
+      if (upstream.status === 403 || upstream.status === 429) {
+        return json({ error: "谷歌云盘当前下载频次受限，请稍后重试" }, 429);
+      }
+      if (upstream.status !== 200 && upstream.status !== 206) {
+        throw new Error(`谷歌云盘下载失败（状态码 ${upstream.status}）`);
+      }
+      gdriveStream = upstream;
+    } else if (row.storage_id) {
       remoteUrl = await remoteDownload(env, row);
     } else if (row.storage === "aws") {
       const config = await getAwsConfig(env);
@@ -62,9 +77,19 @@ export async function onRequestGet({ request, env }) {
       .run();
     if (!update.meta?.changes) {
       await nativeObject?.body?.cancel?.().catch?.(() => undefined);
+      await gdriveStream?.body?.cancel?.().catch?.(() => undefined);
       return json({ error: "下载次数已用完或链接已过期" }, 410);
     }
 
+    if (gdriveStream) {
+      const upstreamLen = Number(gdriveStream.headers.get("Content-Length"));
+      const finalSize = Number.isSafeInteger(upstreamLen) && upstreamLen >= 0 ? upstreamLen : row.size;
+      const headers = new Headers(safeDownloadHeaders(row.name, row.content_type, finalSize));
+      const contentRange = gdriveStream.headers.get("Content-Range");
+      if (gdriveStream.status === 206 && contentRange) headers.set("Content-Range", contentRange);
+      headers.set("Accept-Ranges", "bytes");
+      return new Response(gdriveStream.body, { status: gdriveStream.status, headers });
+    }
     if (remoteUrl) return redirectDownload(remoteUrl);
     if (awsUrl) return redirectDownload(awsUrl);
     const size = Number.isSafeInteger(nativeObject.size) ? nativeObject.size : row.size;
